@@ -1,14 +1,22 @@
-import chromadb
 import os
+import sys
+import chromadb
 
-DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chroma_db")
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_DIR = os.path.join(ROOT_DIR, "chroma_db")
+COLLECTION_NAME = sys.argv[1] if len(sys.argv) > 1 else "google_drive"
 
 client = chromadb.PersistentClient(path=DB_DIR)
-collection = client.get_collection("internal_drive")
+available = [c.name for c in client.list_collections()]
 
-print(f"Total chunks stored: {collection.count()}\n")
+if COLLECTION_NAME not in available:
+    print(f"Collection '{COLLECTION_NAME}' not found. Available collections: {available}")
+    sys.exit(1)
+
+collection = client.get_collection(COLLECTION_NAME)
+print(f"Collection: {COLLECTION_NAME} | Total chunks stored: {collection.count()}\n")
+
 data = collection.get(include=["documents", "metadatas", "embeddings"])
-
 for chunk_id, meta, doc, emb in zip(
     data["ids"], data["metadatas"], data["documents"], data["embeddings"]
 ):

@@ -54,19 +54,40 @@ def list_files(folder: str = "") -> str:
 # --- MCP Tool 2: RAG Search over ChromaDB ---
 @mcp.tool()
 def search_docs(query: str, folder: str = "") -> str:
-    """Searches indexed Google Drive chunks by semantic meaning. Optionally filter by folder name."""
+    """Searches indexed Google Drive chunks by semantic meaning. Optionally filter by folder or subfolder path."""
     print(f"[MCP Server] search_docs(query='{query}', folder='{folder}')", file=sys.stderr)
-    where_filter = {"folder": folder} if folder else None
-    results = collection.query(query_texts=[query], n_results=3, where=where_filter)
+    norm_folder = folder.strip("/").lower()
+
+    if norm_folder:
+        top_folder = norm_folder.split("/")[0]
+        where_filter = {"folder": top_folder}
+        # Fetch extra candidates if a nested subfolder path was given so post-filtering still yields top 3
+        n_results = 10 if "/" in norm_folder else 3
+    else:
+        where_filter = None
+        n_results = 3
+
+    results = collection.query(query_texts=[query], n_results=n_results, where=where_filter)
 
     docs = results.get("documents", [[]])[0]
     metas = results.get("metadatas", [[]])[0]
-    if not docs:
+
+    # If a nested path like "HR/Policies" was passed, filter by exact path prefix
+    if "/" in norm_folder:
+        filtered = [
+            (d, m) for d, m in zip(docs, metas)
+            if m["filepath"].lower().startswith(norm_folder + "/")
+        ][:3]
+    else:
+        filtered = list(zip(docs, metas))
+
+    if not filtered:
         return "No relevant snippets found."
 
-    formatted = []
-    for doc, meta in zip(docs, metas):
-        formatted.append(f"[Source: {meta['filepath']} | {meta.get('url', '')}]\n{doc}")
+    formatted = [
+        f"[Source: {meta['filepath']} | {meta.get('url', '')}]\n{doc}"
+        for doc, meta in filtered
+    ]
     return "\n---\n".join(formatted)
 
 

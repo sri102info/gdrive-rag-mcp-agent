@@ -95,3 +95,11 @@ def test_list_files_folder_filter():
         assert "Engineering/deploy_guide.md" not in output
 
     asyncio.run(_run_with_mcp(check))
+
+# 6. Folder Filter Case Insensitive Test
+def test_rag_folder_filter_is_case_insensitive():
+    async def check(session):
+        res = await session.call_tool("search_docs", {"query": "vacation days", "folder": "hr"})
+        assert "HR/leave_policy.md" in _text(res)
+
+    asyncio.run(_run_with_mcp(check))

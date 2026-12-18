@@ -32,6 +32,18 @@ def main():
     client = chromadb.PersistentClient(path=DB_DIR)
     collection = client.get_or_create_collection(name="google_drive")
 
+    # Track which file_ids currently exist in ChromaDB so we can prune deleted files
+    existing = collection.get(include=["metadatas"])
+    existing_file_ids = {
+        m["file_id"] for m in (existing.get("metadatas") or []) if m and "file_id" in m
+    }
+    current_file_ids = {f["id"] for f in files}
+
+    # 1. Remove chunks for files deleted or moved out of the Drive folder
+    for stale_id in existing_file_ids - current_file_ids:
+        collection.delete(where={"file_id": stale_id})
+        print(f"Removed stale chunks for deleted file_id={stale_id}")
+
     docs, metadatas, ids = [], [], []
 
     for f in files:
@@ -41,13 +53,17 @@ def main():
             print(f"Skipping {f['filepath']}: {e}")
             continue
 
+        # 2. Remove old chunks for this file before re-upserting (handles shrunk files)
+        if f["id"] in existing_file_ids:
+            collection.delete(where={"file_id": f["id"]})
+
         if not content:
             continue
 
         for idx, chunk in enumerate(chunk_text(content)):
             docs.append(chunk)
             metadatas.append({
-                "folder": f["folder"],
+                "folder": f["folder"].lower(),
                 "filepath": f["filepath"],
                 "file_id": f["id"],
                 "url": f["webViewLink"],

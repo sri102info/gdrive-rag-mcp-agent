@@ -12,6 +12,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER_SCRIPT = os.path.join(ROOT_DIR, "src", "drive_mcp_server.py")
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 load_dotenv(os.path.join(ROOT_DIR, ".env"))
+MAX_TOOL_ROUNDS = 6
 
 
 SYSTEM_PROMPT = (
@@ -20,6 +21,20 @@ SYSTEM_PROMPT = (
     "If you have ALREADY read a full file earlier in this conversation, do not re-read it. "
     "Cite exact file paths and Drive URLs. If the documents do not contain the answer, say you don't know."
 )
+
+def _extract_answer(response) -> str:
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return "No response generated (response was empty or blocked)."
+
+    content = getattr(candidates[0], "content", None)
+    parts = getattr(content, "parts", None) or []
+    text = "".join(p.text for p in parts if getattr(p, "text", None))
+    if text:
+        return text
+
+    finish_reason = getattr(candidates[0], "finish_reason", None)
+    return f"No text returned (finish_reason={finish_reason})."
 
 
 async def create_gemini_chat(gemini: genai.Client, session: ClientSession, model: str = DEFAULT_MODEL):
@@ -46,11 +61,13 @@ async def create_gemini_chat(gemini: genai.Client, session: ClientSession, model
 
 
 async def run_turn(chat, session: ClientSession, user_input: str, verbose: bool = True) -> dict:
-    """Runs one full user turn (including any MCP tool calls) and returns answer + tool trajectory."""
+    """Runs one full user turn (including bounded MCP tool calls) and returns answer + trajectory."""
     tools_called = []
     response = await chat.send_message(user_input)
 
-    while response.function_calls:
+    rounds = 0
+    while getattr(response, "function_calls", None) and rounds < MAX_TOOL_ROUNDS:
+        rounds += 1
         tool_parts = []
         for fc in response.function_calls:
             args = dict(fc.args or {})
@@ -66,7 +83,13 @@ async def run_turn(chat, session: ClientSession, user_input: str, verbose: bool 
 
         response = await chat.send_message(tool_parts)
 
-    answer = "".join(p.text for p in response.candidates[0].content.parts if p.text)
+    if getattr(response, "function_calls", None):
+        answer = (
+            f"Stopped after reaching the maximum of {MAX_TOOL_ROUNDS} tool-call rounds "
+            "without a final text answer."
+        )
+    else:
+        answer = _extract_answer(response)
     return {"answer": answer, "tools_called": tools_called}
 
 
