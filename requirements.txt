@@ -1,0 +1,10 @@
+fastmcp>=4.0.0
+mcp>=2.0.0
+google-genai
+chromadb
+tokenizers<1
+pypdf
+python-docx
+google-auth
+requests
+pytest

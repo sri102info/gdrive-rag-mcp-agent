@@ -1,0 +1,114 @@
+import asyncio
+import os
+import sys
+from google import genai
+from google.genai import types
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+SERVER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drive_mcp_server.py")
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+SYSTEM_PROMPT = (
+    "You are an internal company Google Drive assistant. "
+    "Check the Drive tools before answering questions about documents. "
+    "If you have ALREADY read a full file earlier in this conversation, do not re-read it. "
+    "Cite exact file paths and Drive URLs. If the documents do not contain the answer, say you don't know."
+)
+
+
+async def create_gemini_chat(gemini: genai.Client, session: ClientSession, model: str = DEFAULT_MODEL):
+    mcp_tools = await session.list_tools()
+    gemini_tools = types.Tool(
+        function_declarations=[
+            types.FunctionDeclaration(
+                name=t.name,
+                description=t.description or "",
+                parameters_json_schema=t.input_schema,
+            )
+            for t in mcp_tools.tools
+        ]
+    )
+    chat = gemini.aio.chats.create(
+        model=model,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            tools=[gemini_tools],
+            temperature=0.2,
+        ),
+    )
+    return chat, [t.name for t in mcp_tools.tools]
+
+
+async def run_turn(chat, session: ClientSession, user_input: str, verbose: bool = True) -> dict:
+    """Runs one full user turn (including any MCP tool calls) and returns answer + tool trajectory."""
+    tools_called = []
+    response = await chat.send_message(user_input)
+
+    while response.function_calls:
+        tool_parts = []
+        for fc in response.function_calls:
+            args = dict(fc.args or {})
+            tools_called.append({"name": fc.name, "args": args})
+            if verbose:
+                print(f"  [MCP Client -> Server] {fc.name}({args})")
+
+            result = await session.call_tool(fc.name, arguments=args)
+            text_out = "\n".join(c.text for c in result.content if hasattr(c, "text"))
+            tool_parts.append(
+                types.Part.from_function_response(name=fc.name, response={"result": text_out})
+            )
+
+        response = await chat.send_message(tool_parts)
+
+    answer = "".join(p.text for p in response.candidates[0].content.parts if p.text)
+    return {"answer": answer, "tools_called": tools_called}
+
+
+async def ask_once(user_input: str, model: str = DEFAULT_MODEL) -> dict:
+    """Stateless single-turn helper used by automated E2E tests."""
+    gemini = genai.Client()
+    server_params = StdioServerParameters(
+        command=sys.executable,
+        args=[SERVER_SCRIPT],
+        env=dict(os.environ),
+    )
+
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            chat, _ = await create_gemini_chat(gemini, session, model=model)
+            return await run_turn(chat, session, user_input, verbose=False)
+
+
+async def run_agent():
+    gemini = genai.Client()
+    server_params = StdioServerParameters(
+        command=sys.executable,
+        args=[SERVER_SCRIPT],
+        env=dict(os.environ),
+    )
+
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            chat, tool_names = await create_gemini_chat(gemini, session)
+            print("Connected to MCP Server! Discovered tools:", tool_names)
+            print("\nMCP Drive Agent v2 ready! Type 'exit' to quit.\n")
+
+            while True:
+                user_input = input("You: ").strip()
+                if user_input.lower() in {"exit", "quit"}:
+                    break
+                if not user_input:
+                    continue
+
+                try:
+                    result = await run_turn(chat, session, user_input, verbose=True)
+                    print(f"\nAgent: {result['answer']}\n")
+                except Exception as e:
+                    print(f"\n[Error — please try again]: {e}\n")
+
+
+if __name__ == "__main__":
+    asyncio.run(run_agent())

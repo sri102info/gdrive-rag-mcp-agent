@@ -1,0 +1,15 @@
+# Secrets & credentials — NEVER commit!
+credentials.json
+.env
+*.pem
+
+# Local vector store & personal Drive files
+chroma_db/
+drive_data/
+
+# Python & test caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
