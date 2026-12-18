@@ -1,4 +1,5 @@
 import os
+import posixpath
 import sys
 from dotenv import load_dotenv
 
@@ -39,14 +40,14 @@ collection = chroma_client.get_or_create_collection(name="google_drive")
 # --- MCP Tool 1: Browse Drive ---
 @mcp.tool()
 def list_files(folder: str = "") -> str:
-    """Lists all files in Google Drive, optionally filtered by folder name (e.g., 'HR' or 'Engineering')."""
+    """Lists all files in Google Drive, optionally filtered by folder or subfolder path (e.g., 'HR' or 'HR/Policies')."""
     print(f"[MCP Server] list_files(folder='{folder}')", file=sys.stderr)
-    # files = list_drive_files(drive_service, ROOT_FOLDER_ID)
     files = get_cached_files()
+    norm = folder.strip("/").lower()
     matched = [
         f"{f['filepath']} (URL: {f['webViewLink']})"
         for f in files
-        if not folder or f["filepath"].lower().startswith(folder.lower() + "/")
+        if not norm or f["filepath"].lower().startswith(norm + "/")
     ]
     return "\n".join(matched) if matched else "No matching files found."
 
@@ -56,37 +57,31 @@ def list_files(folder: str = "") -> str:
 def search_docs(query: str, folder: str = "") -> str:
     """Searches indexed Google Drive chunks by semantic meaning. Optionally filter by folder or subfolder path."""
     print(f"[MCP Server] search_docs(query='{query}', folder='{folder}')", file=sys.stderr)
-    norm_folder = folder.strip("/").lower()
+    norm = folder.strip("/").lower()
 
-    if norm_folder:
-        top_folder = norm_folder.split("/")[0]
-        where_filter = {"folder": top_folder}
-        # Fetch extra candidates if a nested subfolder path was given so post-filtering still yields top 3
-        n_results = 10 if "/" in norm_folder else 3
+    if norm:
+        files = get_cached_files()
+        matching_parents = sorted({
+            posixpath.dirname(f["filepath"]).lower()
+            for f in files
+            if f["filepath"].lower().startswith(norm + "/")
+        })
+        if not matching_parents:
+            return f"No files found in folder '{folder}'."
+        where_filter = {"parent": {"$in": matching_parents}}
     else:
         where_filter = None
-        n_results = 3
 
-    results = collection.query(query_texts=[query], n_results=n_results, where=where_filter)
+    results = collection.query(query_texts=[query], n_results=3, where=where_filter)
 
     docs = results.get("documents", [[]])[0]
     metas = results.get("metadatas", [[]])[0]
-
-    # If a nested path like "HR/Policies" was passed, filter by exact path prefix
-    if "/" in norm_folder:
-        filtered = [
-            (d, m) for d, m in zip(docs, metas)
-            if m["filepath"].lower().startswith(norm_folder + "/")
-        ][:3]
-    else:
-        filtered = list(zip(docs, metas))
-
-    if not filtered:
+    if not docs:
         return "No relevant snippets found."
 
     formatted = [
         f"[Source: {meta['filepath']} | {meta.get('url', '')}]\n{doc}"
-        for doc, meta in filtered
+        for doc, meta in zip(docs, metas)
     ]
     return "\n---\n".join(formatted)
 

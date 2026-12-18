@@ -57,11 +57,17 @@ async def create_gemini_chat(gemini: genai.Client, session: ClientSession, model
             temperature=0.2,
         ),
     )
-    return chat, [t.name for t in mcp_tools.tools]
+    return chat, [t.name for t in mcp_tools.tools], gemini_tools
 
 
-async def run_turn(chat, session: ClientSession, user_input: str, verbose: bool = True) -> dict:
-    """Runs one full user turn (including bounded MCP tool calls) and returns answer + trajectory."""
+async def run_turn(
+    chat,
+    session: ClientSession,
+    user_input: str,
+    gemini_tools: types.Tool = None,
+    verbose: bool = True,
+) -> dict:
+    """Runs one full user turn (bounded MCP tool calls) and keeps chat history valid if capped."""
     tools_called = []
     response = await chat.send_message(user_input)
 
@@ -83,14 +89,28 @@ async def run_turn(chat, session: ClientSession, user_input: str, verbose: bool 
 
         response = await chat.send_message(tool_parts)
 
+    # Resolve any dangling function_calls cleanly so subsequent turns don't fail with 400
     if getattr(response, "function_calls", None):
-        answer = (
-            f"Stopped after reaching the maximum of {MAX_TOOL_ROUNDS} tool-call rounds "
-            "without a final text answer."
+        budget_parts = [
+            types.Part.from_function_response(
+                name=fc.name,
+                response={
+                    "error": "Tool budget exhausted. Answer now using only the information gathered so far."
+                },
+            )
+            for fc in response.function_calls
+        ]
+        no_tools_cfg = types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            tools=[gemini_tools] if gemini_tools else None,
+            tool_config=types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(mode="NONE")
+            ),
+            temperature=0.2,
         )
-    else:
-        answer = _extract_answer(response)
-    return {"answer": answer, "tools_called": tools_called}
+        response = await chat.send_message(budget_parts, config=no_tools_cfg)
+
+    return {"answer": _extract_answer(response), "tools_called": tools_called}
 
 
 async def ask_once(user_input: str, model: str = DEFAULT_MODEL) -> dict:
@@ -106,8 +126,8 @@ async def ask_once(user_input: str, model: str = DEFAULT_MODEL) -> dict:
     async with stdio_client(server_params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            chat, _ = await create_gemini_chat(gemini, session, model=model)
-            return await run_turn(chat, session, user_input, verbose=False)
+            chat, _, gemini_tools = await create_gemini_chat(gemini, session, model=model)
+            return await run_turn(chat, session, user_input, gemini_tools=gemini_tools, verbose=False)
 
 
 async def run_agent():
@@ -122,7 +142,7 @@ async def run_agent():
     async with stdio_client(server_params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            chat, tool_names = await create_gemini_chat(gemini, session)
+            chat, tool_names, gemini_tools = await create_gemini_chat(gemini, session)
             print("Connected to MCP Server! Discovered tools:", tool_names)
             print("\nMCP Drive Agent v2 ready! Type 'exit' to quit.\n")
 
@@ -134,7 +154,7 @@ async def run_agent():
                     continue
 
                 try:
-                    result = await run_turn(chat, session, user_input, verbose=True)
+                    result = await run_turn(chat, session, user_input, gemini_tools=gemini_tools, verbose=False)
                     print(f"\nAgent: {result['answer']}\n")
                 except Exception as e:
                     print(f"\n[Error — please try again]: {e}\n")
