@@ -11,7 +11,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 gdrive_helper.CREDENTIALS_FILE = os.path.join(BASE_DIR, "credentials.json")
 DB_DIR = os.path.join(BASE_DIR, "chroma_db")
 
-ROOT_FOLDER_ID = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
+ROOT_FOLDER_ID = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")
 _FILES_CACHE = {"data": None, "expires_at": 0.0}
 
 def get_cached_files() -> list[dict]:

@@ -5,6 +5,7 @@ chromadb
 tokenizers<1
 pypdf
 python-docx
+python-dotenv
 google-auth
 requests
 pytest

@@ -5,9 +5,14 @@ from google import genai
 from google.genai import types
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from dotenv import load_dotenv
 
-SERVER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drive_mcp_server.py")
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVER_SCRIPT = os.path.join(ROOT_DIR, "src", "drive_mcp_server.py")
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+load_dotenv(os.path.join(ROOT_DIR, ".env"))
+
 
 SYSTEM_PROMPT = (
     "You are an internal company Google Drive assistant. "
@@ -71,6 +76,7 @@ async def ask_once(user_input: str, model: str = DEFAULT_MODEL) -> dict:
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[SERVER_SCRIPT],
+        cwd=ROOT_DIR,
         env=dict(os.environ),
     )
 
@@ -86,6 +92,7 @@ async def run_agent():
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[SERVER_SCRIPT],
+        cwd=ROOT_DIR,
         env=dict(os.environ),
     )
 

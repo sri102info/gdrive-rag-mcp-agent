@@ -1,9 +1,18 @@
-import chromadb
 import os
-from gdrive_helper import get_drive_service, list_drive_files, read_drive_file_text
+import sys
 
-ROOT_FOLDER_ID = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
-DB_DIR = "./chroma_db"
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+from dotenv import load_dotenv
+load_dotenv(os.path.join(ROOT_DIR, ".env"))
+import chromadb
+from src import gdrive_helper
+from src.gdrive_helper import get_drive_service, list_drive_files, read_drive_file_text
+
+gdrive_helper.CREDENTIALS_FILE = os.path.join(ROOT_DIR, "credentials.json")
+ROOT_FOLDER_ID = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")
+DB_DIR = os.path.join(ROOT_DIR, "chroma_db")
 
 
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:

@@ -5,17 +5,37 @@ An Agentic RAG assistant that connects LLMs to Google Drive and a local ChromaDB
 ## Architecture
 
 ```text
-+------------------------+       MCP (stdio)       +-----------------------------+
-|  agent_mcp_client.py   | <=====================> |    drive_mcp_server.py      |
-|  (Gemini + Tool Loop)  |   discover & call tools |  (FastMCP Server)           |
-+------------------------+                         +--------------+--------------+
-                                                                  |
-                                           +----------------------+----------------------+
-                                           v                                             v
-                             +---------------------------+                 +---------------------------+
-                             |   ChromaDB (Vector Store) |                 |  Google Drive REST API v3 |
-                             |   all-MiniLM-L6-v2 (384d) |                 |  Service Account (RO)     |
-                             +---------------------------+                 +---------------------------+
++----------------------------+       MCP (stdio)       +-----------------------------+
+|  src/agent_mcp_client.py   | <=====================> |   src/drive_mcp_server.py   |
+|  (Gemini + Tool Loop)      |   discover & call tools |   (FastMCP Server)          |
++----------------------------+                         +--------------+--------------+
+                                                                      |
+                                               +----------------------+----------------------+
+                                               v                                             v
+                                 +---------------------------+                 +---------------------------+
+                                 |   ChromaDB (Vector Store) |                 |  Google Drive REST API v3 |
+                                 |   all-MiniLM-L6-v2 (384d) |                 |  Service Account (RO)     |
+                                 +---------------------------+                 +---------------------------+
+```
+
+## Project Structure
+
+```text
+gdrive-rag-mcp-agent/
+├── src/
+│   ├── gdrive_helper.py        # Google Drive REST API v3 client & text extractors
+│   ├── ingest_drive.py         # Google Drive -> ChromaDB indexer
+│   ├── drive_mcp_server.py     # Custom FastMCP Server (tools & resources)
+│   └── agent_mcp_client.py     # Gemini MCP Client & eval runner
+├── scripts/
+│   ├── inspect_db.py           # Inspect ChromaDB chunks, metadata & embeddings
+│   └── prototypes/             # Earlier v1 / v1.5 standalone versions
+├── tests/
+│   ├── test_mcp_and_rag.py     # Tier 1: Deterministic MCP, RAG & security tests
+│   └── test_agent_e2e.py       # Tier 2: Live LLM trajectory & hallucination evals
+├── pytest.ini
+├── requirements.txt
+└── .env.example
 ```
 
 ## Key Engineering Highlights
@@ -37,16 +57,22 @@ uv pip install -r requirements.txt
 
 # 2. Configure Google Drive Service Account
 # - Enable Google Drive API in Google Cloud Console
-# - Download Service Account JSON key as credentials.json
+# - Download Service Account JSON key as credentials.json in the project root
 # - Share a Drive folder (Viewer access) with the service account email
 
-# 3. Set environment variables
-export GEMINI_API_KEY="your-key"
-export GOOGLE_DRIVE_FOLDER_ID="your-folder-id"
+# 3. Configure environment variables
+cp .env.example .env
+# Edit .env and set GEMINI_API_KEY and GOOGLE_DRIVE_FOLDER_ID
 
 # 4. Index Drive documents into ChromaDB & start the MCP agent
-python ingest_drive.py
-python agent_mcp_client.py
+python -m src.ingest_drive
+python -m src.agent_mcp_client
+```
+
+## Inspect MCP Tools Standalone
+
+```bash
+fastmcp list src/drive_mcp_server.py
 ```
 
 ## Running the Evaluation Suite

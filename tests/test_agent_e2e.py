@@ -5,8 +5,10 @@ import pytest
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
+SERVER_SCRIPT = os.path.join(ROOT_DIR, "src", "drive_mcp_server.py")
 
-from agent_mcp_client import ask_once
+from src.agent_mcp_client import ask_once
+
 
 
 def _ask_or_skip(prompt: str) -> dict:

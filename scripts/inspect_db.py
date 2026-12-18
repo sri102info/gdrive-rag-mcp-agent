@@ -1,6 +1,9 @@
 import chromadb
+import os
 
-client = chromadb.PersistentClient(path="./chroma_db")
+DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chroma_db")
+
+client = chromadb.PersistentClient(path=DB_DIR)
 collection = client.get_collection("internal_drive")
 
 print(f"Total chunks stored: {collection.count()}\n")

@@ -6,13 +6,14 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVER_SCRIPT = os.path.join(ROOT_DIR, "drive_mcp_server.py")
+SERVER_SCRIPT = os.path.join(ROOT_DIR, "src", "drive_mcp_server.py")
 
 
 async def _run_with_mcp(coro_fn):
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[SERVER_SCRIPT],
+        cwd=ROOT_DIR,
         env=dict(os.environ),
     )
     async with stdio_client(server_params) as (read, write):

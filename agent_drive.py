@@ -1,9 +1,11 @@
 import chromadb
+import os
+
 from google import genai
 from google.genai import types
 from gdrive_helper import get_drive_service, list_drive_files, read_drive_file_text
  
-ROOT_FOLDER_ID = os.environ["GOOGLE_DRIVE_FOLDER_ID"]  
+ROOT_FOLDER_ID = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "")
 DB_DIR = "./chroma_db"
 
 drive_service = get_drive_service()
