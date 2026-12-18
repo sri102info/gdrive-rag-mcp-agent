@@ -32,6 +32,7 @@ gdrive-rag-mcp-agent/
 │   └── prototypes/             # Earlier v1 / v1.5 standalone versions
 ├── tests/
 │   ├── test_mcp_and_rag.py     # Tier 1: Deterministic MCP, RAG & security tests
+│   ├── test_client_guards.py   # Tier 1: Tool-loop cap & empty-response guards
 │   └── test_agent_e2e.py       # Tier 2: Live LLM trajectory & hallucination evals
 ├── pytest.ini
 ├── requirements.txt
@@ -39,13 +40,13 @@ gdrive-rag-mcp-agent/
 ```
 
 ## Key Engineering Highlights
-- **Decoupled MCP Architecture:** Tools (`list_files`, `search_docs`, `read_full_file`) and resource (`drive://status`) live behind a standard MCP server—compatible with any MCP client (custom Gemini client, Claude Desktop, Cursor).
-- **Least-Privilege Security:** Authenticated via Google Cloud Service Account with `drive.readonly` scope limited to a single shared folder, plus file-whitelist & path-traversal validation on reads.
-- **Metadata-Filtered RAG:** Supports `.md`, `.txt`, `.pdf`, `.docx`, `.sh`, `.py`, Google Docs, and Google Sheets with folder-level metadata filtering and clickable Drive citations.
-- **Performance Optimization:** Uses `AuthorizedSession` (`requests`) with strict HTTP timeouts and a 60-second TTL in-memory Drive file tree cache.
+- **Decoupled MCP Architecture:** Exposes tools (`list_files`, `search_docs`, `read_full_file`) and resource (`drive://status`) behind a standard `FastMCP` server over `stdio`, making it compatible with any MCP client (custom Gemini client, Claude Desktop, Cursor).
+- **Reliable Indexing & Metadata-Filtered RAG:** Supports `.md`, `.txt`, `.pdf`, `.docx`, `.sh`, `.py`, Google Docs, and Google Sheets (`all-MiniLM-L6-v2` in ChromaDB). Automatically prunes stale or deleted chunks on re-index and enforces consistent, case-insensitive folder and subfolder filtering across both `list_files` and `search_docs` with clickable Drive citations.
+- **Least-Privilege Security:** Authenticates via a Google Cloud Service Account using `drive.readonly` scope restricted to a single shared folder, combined with file-whitelist and path-traversal validation on reads.
+- **Bounded & Resilient Execution:** Caps agent tool-calling loops (`MAX_TOOL_ROUNDS = 6`) to prevent runaway iterations, safely handles empty or safety-blocked LLM responses, and uses `requests`-backed `AuthorizedSession` with strict HTTP timeouts plus a 60s TTL in-memory Drive file tree cache.
 - **Two-Tier `pytest` Evaluation Suite:**
-  - **Tier 1 (Deterministic, 0 LLM calls):** Validates MCP tool/resource contracts, ChromaDB retrieval recall, folder metadata isolation, and path-traversal security.
-  - **Tier 2 (Live LLM E2E Evals):** Validates tool-routing trajectories, citation enforcement, and zero-hallucination refusal on out-of-scope queries.
+  - **Tier 1 (Deterministic, 0 LLM calls):** Validates MCP tool/resource contracts, ChromaDB retrieval recall, case-insensitive folder isolation, security boundaries, and client loop/response guards.
+  - **Tier 2 (Live LLM E2E Evals):** Validates tool-routing trajectories, source citation enforcement, and zero-hallucination refusal on out-of-scope queries.
 
 ## Quickstart
 
